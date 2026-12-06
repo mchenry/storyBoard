@@ -1,0 +1,8 @@
+*_key.txt
+.venv/
+__pycache__/
+projects/
+.DS_Store
+app/build/
+storyBoard.app/
+storyboard.log

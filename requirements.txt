@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+python-multipart   # form/file uploads
+pillow
+google-genai
+requests           # PixVerse API
+imageio-ffmpeg     # ffmpeg for last frames, when the system has none
+numpy              # redub: lining up and mixing audio

@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>storyBoard</title>
+<link rel="stylesheet" href="/static/style.css?v=24">
+</head>
+<body>
+<header>
+  <div class="brand">story<b>Board</b></div>
+  <select id="projectPick" title="Project"></select>
+  <button id="newProject" class="ghost">+ New video</button>
+  <div class="spacer"></div>
+  <span id="voiceBalance" class="muted balance" title="ElevenLabs credits left this billing period (click to refresh)"></span>
+  <span id="balance" class="muted balance" title="Remaining PixVerse credits (click to refresh)"></span>
+  <button id="spent" class="total-btn" title="What this video has cost so far (click for the breakdown)" hidden></button>
+</header>
+
+<section id="projectBar" hidden>
+  <input id="projTitle" class="title-input" placeholder="Video title">
+  <label>Aspect <select id="projAspect"></select></label>
+  <label class="grow">Style for every scene
+    <input id="projStyle" placeholder="e.g. warm 35mm film, soft morning light, Pixar-like 3D characters">
+  </label>
+  <span class="stitch-opts">
+    <select id="transition" title="How clips meet in the stitched video">
+      <option value="smart" title="Where a scene continues from the previous clip's last frame: a seamless cut when first frames are matched, else a crossfade. Between separate shots: a clean cut with smooth sound">Smart</option>
+      <option value="cut" title="Clips join end to end">Cut</option>
+      <option value="sound" title="Picture cuts cleanly; the sound eases out and back in so it never jumps">Cut + smooth sound</option>
+      <option value="dip" title="Fade out to black and back in (sound too); never a double image">Dip to black</option>
+      <option value="crossfade" title="The two shots blend (sound too); moving things show double while it lasts">Crossfade</option>
+    </select>
+    <select id="fadeLength" title="Transition length" hidden>
+      <option value="0.1">0.1 s</option>
+      <option value="0.2">0.2 s</option>
+      <option value="0.3">0.3 s</option>
+      <option value="0.5">0.5 s</option>
+      <option value="1">1 s</option>
+      <option value="1.5">1.5 s</option>
+      <option value="2">2 s</option>
+    </select>
+    <label class="check-line" title="PixVerse redraws the image a little, so a clip doesn't start exactly on its seed. This corrects each clip's colour and blends in the real seed over its first 0.3 s, so it does (free, on this computer; the original clips are kept)"><input id="matchFirst" type="checkbox" checked> Match first frames</label>
+  </span>
+  <button id="musicBtn" class="ghost" title="A music track under the stitched video">♪ Music</button>
+  <button id="stitch" class="primary" title="Join every scene's chosen clip, in board order, into one video">Stitch video</button>
+  <button id="showExports" class="ghost" hidden></button>
+  <button id="castBtn" class="ghost" title="Characters and the ElevenLabs voice each one speaks with">Cast</button>
+  <button id="deleteProject" class="danger ghost" title="Delete this project (moved to projects/.trash/)">Delete project</button>
+</section>
+
+<main id="board"></main>
+
+<div id="empty" class="empty" hidden>
+  <p>No videos yet.</p>
+  <button id="firstProject">Start a video</button>
+</div>
+
+<!-- Scene editor -->
+<aside id="editor" hidden>
+  <div class="ed-head">
+    <span id="edNum" class="badge"></span>
+    <input id="edTitle" class="title-input" placeholder="Scene title">
+    <button id="edClose" class="ghost icon" title="Close (Esc)">✕</button>
+  </div>
+
+  <div class="ed-body">
+    <label>What happens in this scene
+      <textarea id="edDesc" rows="4" placeholder="Describe the scene: who is in it, where, what happens, camera…"></textarea>
+    </label>
+
+    <h3>Seed image</h3>
+    <div id="edSeed" class="seed-view"></div>
+
+    <label>Image prompt
+      <span class="row-actions"><button id="useDesc" class="link">copy from description</button></span>
+      <textarea id="edPrompt" rows="4" placeholder="What the first frame should look like"></textarea>
+    </label>
+
+    <div class="refs-head">
+      <span>Reference images <span class="muted">(optional)</span></span>
+      <span class="row-actions">
+        <button id="addUpload" class="link">upload…</button>
+        <button id="refFromLast" class="link" hidden></button>
+        <button id="addFromProject" class="link">from this video…</button>
+      </span>
+    </div>
+    <div id="edRefs" class="refs drop" title="Drop or paste images here"></div>
+    <input id="fileInput" type="file" accept="image/*" multiple hidden>
+    <div id="projectImages" class="picker" hidden></div>
+
+    <div class="gen-row">
+      <button id="generate" class="primary">Generate seed image</button>
+      <button id="seedFromLast" class="ghost" hidden></button>
+      <span id="genStatus" class="muted"></span>
+    </div>
+    <div id="likenessRow" class="gen-row likeness-row" hidden>
+      <button id="fixLikeness" class="ghost" title="Gemini redraws this character's face in the seed image to match their Cast face photo, keeping everything else">Fix likeness</button>
+      <span class="muted">of</span>
+      <select id="likenessChar"></select>
+      <label class="check-line"><input id="autoLikeness" type="checkbox"> also when using a previous clip's last frame</label>
+    </div>
+
+    <div id="historyWrap" hidden>
+      <h3>All takes <span class="muted">(click to use as seed; hover for cost)</span></h3>
+      <div id="sceneCost" class="muted cost-line"></div>
+      <div id="edHistory" class="history"></div>
+    </div>
+
+    <h3 class="section">Video <span class="muted">(PixVerse, from the seed image)</span></h3>
+    <div id="edVideo" class="seed-view"></div>
+
+    <label>Motion prompt
+      <span class="row-actions"><button id="useDescVideo" class="link">copy from description</button></span>
+      <textarea id="edVideoPrompt" rows="3" placeholder="What moves and how: action, camera movement, mood"></textarea>
+    </label>
+
+    <div class="video-opts">
+      <label>Model <select id="vModel"></select></label>
+      <label>Length <select id="vDuration"></select></label>
+      <label>Quality <select id="vQuality"></select></label>
+      <label class="check"><input id="vAudio" type="checkbox"> Audio</label>
+      <label>Seed <input id="vSeed" type="number" min="0" placeholder="random"></label>
+    </div>
+
+    <div class="gen-row">
+      <button id="generateVideo" class="primary">Generate video</button>
+      <span id="videoEstimate" class="muted"></span>
+    </div>
+
+    <div id="videosWrap" hidden>
+      <h3>All clips <span class="muted">(click a finished clip to use it; hover for details)</span></h3>
+      <div id="videoCost" class="muted cost-line"></div>
+      <div id="edVideos" class="history"></div>
+    </div>
+
+    <div id="redubWrap" hidden>
+      <h3 class="section">Redub voice <span class="muted">(ElevenLabs, on the chosen clip)</span></h3>
+      <div id="redubNoCast" class="muted" hidden>
+        Give your characters voices first: <button id="redubOpenCast" class="link">open Cast…</button>
+      </div>
+      <div id="redubForm">
+        <div class="video-opts">
+          <label>Character <select id="rdCharacter"></select></label>
+          <label>Background
+            <select id="rdBackground">
+              <option value="duck" title="The old voice stays faintly under the new one">Lower old voice</option>
+              <option value="remove" title="Subtracts the isolated old voice from the sound">Remove old voice (experimental)</option>
+            </select>
+          </label>
+          <label id="rdSpeakerLabel" hidden>Main speaker <select id="rdSpeaker"></select></label>
+        </div>
+        <label class="check-line"><input id="rdTranscribe" type="checkbox"> <span id="rdTranscribeText">Transcribe the clip</span></label>
+        <div class="gen-row">
+          <button id="redubBtn" class="primary">Redub this clip</button>
+          <span id="redubEstimate" class="muted"></span>
+        </div>
+        <div id="redubVersions" class="export-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ed-foot">
+    <button id="addAfter" class="ghost">+ Scene after this</button>
+    <div class="spacer"></div>
+    <span id="sceneTotal" class="muted" title="Estimated Gemini + PixVerse cost of this scene"></span>
+    <button id="deleteScene" class="danger ghost">Delete scene</button>
+  </div>
+</aside>
+
+<div id="costsModal" hidden>
+  <div class="modal narrow">
+    <div class="ed-head">
+      <b>Costs</b> <span id="costsTitle" class="muted"></span>
+      <div class="spacer"></div>
+      <button id="costsClose" class="ghost icon" title="Close (Esc)">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="costsTotal" class="costs-total"></div>
+      <p id="costsInUse" class="muted costs-note"></p>
+      <table id="costsServices" class="costs-table"></table>
+      <h3>By scene</h3>
+      <table id="costsScenes" class="costs-table"></table>
+      <p class="muted costs-note">Estimates. Gemini: from the tokens each call used, at Google's list prices. PixVerse: the
+        credits PixVerse reported for each clip (225 credits = $1). ElevenLabs: list price for what ran, scaled by the
+        credits your balance showed it used. Stitching is free (done on this computer). The total includes everything
+        ever generated, including takes, clips and scenes you've since removed. "In use" counts only each scene's seed
+        image (with any take a likeness fix started from), its clip and that clip's chosen redub; last frames are free.</p>
+    </div>
+  </div>
+</div>
+
+<div id="exportsModal" hidden>
+  <div class="modal">
+    <div class="ed-head">
+      <b>Stitched videos</b>
+      <div class="spacer"></div>
+      <button id="exportsClose" class="ghost icon" title="Close (Esc)">✕</button>
+    </div>
+    <div class="modal-body">
+      <video id="exportPlayer" controls playsinline></video>
+      <div id="exportInfo" class="muted"></div>
+      <div id="exportList" class="export-list"></div>
+    </div>
+  </div>
+</div>
+
+<div id="castModal" hidden>
+  <div class="modal narrow">
+    <div class="ed-head">
+      <b>Cast</b> <span class="muted">· characters: a face photo (keeps their likeness) and an ElevenLabs voice (for redubbing)</span>
+      <div class="spacer"></div>
+      <button id="castClose" class="ghost icon" title="Close (Esc)">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="castRows" class="cast-rows"></div>
+      <div class="gen-row">
+        <button id="castAdd" class="ghost">+ Add character</button>
+        <div class="spacer"></div>
+        <span id="castStatus" class="muted"></span>
+        <button id="castSave" class="primary">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="musicModal" hidden>
+  <div class="modal music-modal">
+    <div class="ed-head">
+      <b>Music</b> <span class="muted">· a track mixed under every stitched video (free, on this computer)</span>
+      <div class="spacer"></div>
+      <button id="musicClose" class="ghost icon" title="Close (Esc)">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="musicDrop" class="music-drop">
+        <span id="musicName" class="muted">No track yet. Drop an audio file here (MP3, WAV, M4A, AAC, OGG, FLAC) or</span>
+        <button id="musicPick" class="ghost">Choose file…</button>
+        <button id="musicRemove" class="link danger" hidden>Remove</button>
+        <input id="musicFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.flac,.opus,.aif,.aiff" hidden>
+      </div>
+      <div id="musicSettings" class="music-settings" hidden>
+        <audio id="musicPlayer" controls></audio>
+        <label class="check-line"><input id="musicEnabled" type="checkbox"> Add to stitched videos</label>
+        <label class="music-row">Volume <input id="musicVolume" type="range" min="0" max="100" step="1"> <span id="musicVolumeLabel"></span></label>
+        <label class="check-line" title="The music dips while the clips' own sound (speech, effects) is loud and comes back up in the gaps"><input id="musicDuck" type="checkbox"> Lower the music under the clips' sound</label>
+        <label class="check-line" title="If the track is shorter than the video, start it again"><input id="musicLoop" type="checkbox"> Loop if shorter than the video</label>
+        <div class="music-row">
+          <label>Start at <input id="musicStart" type="number" min="0" step="0.5"> s into the track</label>
+          <label>Fade in <input id="musicFadeIn" type="number" min="0" max="10" step="0.5"> s</label>
+          <label>Fade out <input id="musicFadeOut" type="number" min="0" max="10" step="0.5"> s</label>
+        </div>
+        <p class="muted">Changes apply the next time you click Stitch video. Use music you have the rights to.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="lightbox" hidden><img alt=""><div class="lb-caption"></div><a class="lb-download" hidden>⬇ Download full size</a></div>
+<div id="toast" hidden></div>
+
+<script src="/static/app.js?v=24"></script>
+</body>
+</html>
