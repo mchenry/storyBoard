@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""storyBoard: a web storyboard for making AI videos, one tile per scene.
+"""Storyboard: a web storyboard for making AI videos, one tile per scene.
 
 Each project (one video) lives in projects/<slug>/:
     project.json            title, aspect ratio, scene order and every scene's data
@@ -43,6 +43,7 @@ from pydantic import BaseModel
 
 import elevenlabs
 import firstframe
+import lumen
 import music
 import pixverse
 import redub
@@ -65,7 +66,7 @@ log = logging.getLogger("storyboard")
 lock = threading.RLock()  # project.json read-modify-write
 
 PROJECTS.mkdir(exist_ok=True)
-app = FastAPI(title="storyBoard")
+app = FastAPI(title="Storyboard")
 
 
 # --------------------------------------------------------------------------- storage
@@ -269,9 +270,21 @@ def create_project(body: NewProject):
 
 @app.get("/api/projects/{slug}")
 def get_project(slug: str):
+    proj = load(slug)
     return {"slug": slug, "aspects": ASPECTS, "model": IMAGE_MODEL, "has_key": bool(api_key()),
             "has_video_key": bool(pixverse.api_key()), "has_voice_key": bool(elevenlabs.api_key()),
-            **load(slug)}
+            "has_lumen_key": bool(lumen.api_key()), "lumen_model": lumen.MODEL,
+            "seed_usd": seed_estimate(proj), **proj}
+
+
+def seed_estimate(proj):
+    """Rough cost of one seed image: this video's average so far, else the price table's
+    figure for a typical one (a short prompt and one 1K image)."""
+    costs = [im["cost"] for s in proj["scenes"] for im in s["images"] if im.get("cost")]
+    if costs:
+        return round(sum(costs) / len(costs), 4)
+    rates = PRICES.get(IMAGE_MODEL)
+    return round((500 * rates[0] + 1290 * rates[2]) / 1e6, 4) if rates else None
 
 
 @app.patch("/api/projects/{slug}")
@@ -494,6 +507,141 @@ def add_spend(slug, usd, service="gemini"):
         proj["spent"] = round(proj.get("spent", 0) + usd, 5)
         save(slug, proj)
         return proj["spent"]
+
+
+# --------------------------------------------------------------------------- API: writing (Lumen)
+
+WRITER = """You write short videos made with AI, and plan them as storyboards.
+
+How the video gets made: every scene is ONE continuous shot, a single clip about {seconds} seconds
+long. An image model draws the scene's first frame from its seed_prompt alone (plus a shared
+style line added to every scene; it does not see the other scenes or the script). A video model
+then animates that frame for {seconds} seconds following the video_prompt. The clips are joined
+in order.
+
+So:
+- seed_prompt: a self-contained description of the opening frame: who and what is in it, what
+  each character looks like (repeat the same identifying details in every scene they appear in,
+  word for word where you can), the setting, framing and camera angle, lighting, mood. One still
+  moment. No text, captions or logos in the picture. Don't describe the overall art style; that
+  is added separately.
+- video_prompt: what happens during the {seconds} seconds: the action, how the camera moves, and
+  any spoken line written as  Name says: "..."  Keep dialogue short enough to say in the time
+  (about 2.5 words a second) and the action small enough to fit one shot.
+- description: one or two plain sentences for the storyboard tile.
+- title: a few words.
+- script: the whole script as plain text, screenplay style: a heading per scene (numbered to
+  match the scenes), action lines, and dialogue with the speaker's name.
+- style: one line suggesting the visual style for the whole video (medium, look, lighting).
+
+Reply with only a JSON object, no other text:
+{{"title": "...", "logline": "...", "style": "...",
+  "characters": [{{"name": "...", "look": "..."}}],
+  "script": "...",
+  "scenes": [{{"title": "...", "description": "...", "seed_prompt": "...", "video_prompt": "..."}}]}}"""
+
+
+class WriteRequest(BaseModel):
+    topic: str
+    notes: str = ""      # audience, tone, length, must-haves
+    scenes: int = 0      # 0: Lumen chooses
+    seconds: int = 5     # length of each clip
+    revise: str = ""     # changes to make to the last draft
+
+
+class DraftScene(BaseModel):
+    title: str = ""
+    description: str = ""
+    seed_prompt: str = ""
+    video_prompt: str = ""
+
+
+class ApplyDraft(BaseModel):
+    scenes: list[DraftScene]
+    style: str | None = None  # set as the video's style
+
+
+def clean_draft(d):
+    """Keeps the fields the UI uses, as strings."""
+    st = lambda v: v.strip() if isinstance(v, str) else ""
+    scenes = [{k: st(x.get(k)) for k in ("title", "description", "seed_prompt", "video_prompt")}
+              for x in d.get("scenes") or [] if isinstance(x, dict)]
+    if not scenes:
+        raise HTTPException(502, "Lumen's draft had no scenes; try again")
+    chars = [{"name": st(c.get("name")), "look": st(c.get("look"))}
+             for c in d.get("characters") or [] if isinstance(c, dict) and st(c.get("name"))]
+    return {"title": st(d.get("title")), "logline": st(d.get("logline")), "style": st(d.get("style")),
+            "characters": chars, "script": st(d.get("script")), "scenes": scenes}
+
+
+@app.post("/api/projects/{slug}/write")
+async def write_script(slug: str, body: WriteRequest):
+    """Lumen writes a script on the topic and breaks it into scenes (title, description, seed and
+    video prompts). The draft is saved with the project; nothing is added to the board yet."""
+    topic = body.topic.strip()
+    if not topic:
+        raise HTTPException(400, "Give a topic first")
+    seconds = max(1, min(body.seconds, 15))
+    with lock:
+        proj = load(slug)
+        last = (proj.get("script") or {}).get("draft")
+        style = proj.get("style", "").strip()
+        cast = [c["name"] for c in proj.get("cast", [])]
+    ask = [f"Topic: {topic}"]
+    if body.notes.strip():
+        ask.append(f"Notes: {body.notes.strip()}")
+    ask.append(f"Number of scenes: exactly {body.scenes}." if body.scenes > 0
+               else "Number of scenes: your choice, usually 4 to 8.")
+    ask.append(f"Frame shape: {proj['aspect']}.")
+    if style:
+        ask.append(f"The video's visual style is already set: {style}")
+    if cast:
+        ask.append("These characters exist already; use them where they fit, by these names: " + ", ".join(cast))
+    messages = [{"role": "system", "content": WRITER.format(seconds=seconds)},
+                {"role": "user", "content": "\n".join(ask)}]
+    if body.revise.strip() and last:
+        messages += [{"role": "assistant", "content": json.dumps(last)},
+                     {"role": "user", "content": "Revise that draft: " + body.revise.strip() +
+                      "\nReply with the whole revised draft as the same JSON object."}]
+    t0 = time.time()
+    try:
+        text, usage = await run_in_threadpool(lumen.chat, messages)
+    except lumen.LumenError as e:
+        raise HTTPException(502, str(e))
+    spent = add_spend(slug, usage["usd"] or 0, "lumen")  # billed even if the reply can't be used
+    try:
+        draft = clean_draft(lumen.parse_json(text))
+    except lumen.LumenError as e:
+        raise HTTPException(502, str(e))
+    script = {"topic": topic, "notes": body.notes.strip(), "scenes": body.scenes, "seconds": seconds,
+              "draft": draft, "model": usage["model"], "usage": usage, "created": time.time(),
+              "seconds_taken": round(time.time() - t0, 1)}
+    with lock:
+        proj = load(slug)
+        proj["script"] = script
+        save(slug, proj)
+    log.info("script for %s in %.1fs: %d scenes, %s", slug, script["seconds_taken"], len(draft["scenes"]), usage)
+    return {"script": script, "spent": spent}
+
+
+@app.post("/api/projects/{slug}/write/apply")
+def apply_draft(slug: str, body: ApplyDraft):
+    """Adds the draft's scenes to the end of the board (and sets the style, if given)."""
+    with lock:
+        proj = load(slug)
+        added = []
+        for d in body.scenes:
+            sc = {"id": new_id("s"), "title": d.title, "description": d.description,
+                  "seed_prompt": d.seed_prompt, "refs": [], "images": [], "seed": None,
+                  "video_prompt": d.video_prompt, "videos": [], "video": None}
+            proj["scenes"].append(sc)
+            added.append(sc["id"])
+        if body.style is not None:
+            proj["style"] = body.style.strip()
+        save(slug, proj)
+    for sid in added:
+        scene_dir(slug, sid)
+    return {"added": added, "project": get_project(slug)}
 
 
 # --------------------------------------------------------------------------- API: video (PixVerse)

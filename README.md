@@ -1,4 +1,4 @@
-# storyBoard
+# Storyboard
 
 A web storyboard for making AI videos. Each video is a board of scene tiles; each scene has a
 description and a seed image (the first frame), made with Gemini from a prompt plus optional
@@ -8,11 +8,11 @@ reference images.
 ./run.sh            # first run builds .venv; then open http://localhost:8100
 ```
 
-**On a Mac, double-click `storyBoard.app`** (in this folder; drag it to the Dock to keep it
+**On a Mac, double-click `Storyboard.app`** (in this folder; drag it to the Dock to keep it
 there). It starts the server (via `run.sh`, so keys and venv load as usual; output goes to
 `storyboard.log`), shows the page in its own maximized window with its own Dock icon, and stops
 the server when you close the window or quit. If a server is already running on 8100, it opens
-that one and leaves it running when you quit. The app is built from `app/storyBoard.swift` (needs
+that one and leaves it running when you quit. The app is built from `app/Storyboard.swift` (needs
 Xcode or its Command Line Tools): `app/build.sh` builds it, and `./run.sh --app` builds it when
 missing or out of date. It's a small native window using WebKit (Safari's engine): dialogs, file
 uploads, drag and drop, and downloads (a save dialog) work as in a browser; right-click > Inspect
@@ -37,14 +37,24 @@ source setup.sh     # loads the *_key.txt files and activates .venv
 ```
 
 Keys live in `*_key.txt` files in this folder, kept out of git: `gemini_key.txt` →
-`GEMINI_API_KEY` (used for images), `elevenlabs_key.txt` → `ELEVENLABS_API_KEY` and
-`lumen_key.txt` → `LUMEN_API_KEY` (both loaded but not used yet). `GEMINI_IMAGE_MODEL` picks
+`GEMINI_API_KEY` (used for images), `elevenlabs_key.txt` → `ELEVENLABS_API_KEY` (redubs) and
+`lumen_key.txt` → `LUMEN_API_KEY` (writing scripts and scenes, via NCSA's Lumen gateway;
+`STORYBOARD_LUMEN_MODEL` picks the model, default `glm-5.3`). `GEMINI_IMAGE_MODEL` picks
 the image model (default `gemini-3.1-flash-image`, about $0.10 an image).
 
 ## Using it
 
 - **+ New video** makes a project. Set its aspect ratio and an optional *style* line that is
   added to every scene's prompt, so all scenes share a look.
+- **✨ Write** has Lumen write a script on a topic (with optional notes, a number of scenes and
+  the clip length) and break it into scenes, each with a title, description, seed prompt (the
+  first frame, written to stand on its own, with characters described the same way every time)
+  and video prompt (the action, camera and any dialogue for that clip). Look it over, edit or
+  untick scenes, ask for changes (**Revise**), then **Add scenes to the board**; it can also set
+  the video's style. The last draft is kept with the project. A draft costs about a cent; it's
+  counted in the video's total under Lumen.
+- **Make N seeds** (shown when scenes have a seed prompt but no seed image) draws all of them
+  with Gemini, three at a time, after showing the estimated cost.
 - **+ Add scene** adds a tile. Click a tile to edit it: title, description, image prompt
   ("copy from description" fills it in), reference images, generate.
 - Reference images keep characters and places consistent from scene to scene. Ways to add one:
@@ -149,7 +159,8 @@ projects/<video>/project.json        title, aspect, style, scenes in order, spen
 projects/<video>/scenes/<id>/        reference uploads (ref_*.png) and takes (seed_*.png)
 server.py                            FastAPI server + Gemini calls
 firstframe.py                        makes a clip start exactly on its seed image (used by Stitch)
+lumen.py                             Lumen client (scripts and scenes)
 music.py                             mixes the music track under a stitched video
-app/                                 source of storyBoard.app (storyBoard.swift, icon, build.sh)
+app/                                 source of Storyboard.app (Storyboard.swift, icon, build.sh)
 static/                              the UI (index.html, app.js, style.css)
 ```

@@ -1,12 +1,12 @@
 #!/bin/bash
-# Starts the storyBoard server (http://localhost:8100): loads the keys and the venv via
+# Starts the Storyboard server (http://localhost:8100): loads the keys and the venv via
 # setup.sh, then runs server.py. Extra arguments go to server.py, e.g.  ./run.sh --port 9000
 #
-#   ./run.sh --app    opens storyBoard in its own window, maximized. Closing the window stops
+#   ./run.sh --app    opens Storyboard in its own window, maximized. Closing the window stops
 #                     the server. If a server is already running on that port, the window just
 #                     opens on it and closing leaves that server running.
-#                     On a Mac it's storyBoard.app (its own Dock icon; built from
-#                     app/storyBoard.swift the first time, with Xcode's swiftc). Elsewhere, or
+#                     On a Mac it's Storyboard.app (its own Dock icon; built from
+#                     app/Storyboard.swift the first time, with Xcode's swiftc). Elsewhere, or
 #                     if that can't be built, Chrome/Edge/Brave/Chromium in app mode.
 #   --app=chrome      always use the Chrome-style window
 cd "$(dirname "$0")" || exit 1
@@ -42,7 +42,7 @@ done
 server=""
 stop() {
   if [ -n "$server" ] && kill -0 "$server" 2>/dev/null; then
-    echo "Stopping the storyBoard server."
+    echo "Stopping the Storyboard server."
     kill "$server" 2>/dev/null
     wait "$server" 2>/dev/null
   fi
@@ -63,24 +63,24 @@ else
 fi
 
 # The native window (Mac): built when missing or older than its source.
-native=storyBoard.app/Contents/MacOS/storyBoard
+native=Storyboard.app/Contents/MacOS/Storyboard
 if [ "$app" = 1 ] && [ "$(uname)" = Darwin ]; then
   stale=0
   [ -x "$native" ] || stale=1
-  for f in app/storyBoard.swift app/make_icon.py app/build.sh; do [ "$f" -nt "$native" ] && stale=1; done
+  for f in app/Storyboard.swift app/make_icon.py app/build.sh; do [ "$f" -nt "$native" ] && stale=1; done
   if [ "$stale" = 1 ]; then
     if command -v swiftc >/dev/null; then
-      echo "Building the storyBoard app window (once)..."
+      echo "Building the Storyboard app window (once)..."
       app/build.sh >/dev/null || { echo "Couldn't build it; using a Chrome-style window."; rm -f "$native"; }
     else
-      echo "No swiftc (Xcode tools), so no storyBoard app; using a Chrome-style window."
+      echo "No swiftc (Xcode tools), so no Storyboard app; using a Chrome-style window."
     fi
   fi
   if [ -x "$native" ]; then
     "$native" "$url" >/dev/null 2>&1 &
     win=$!
     trap 'kill "$win" 2>/dev/null; stop; exit 130' INT TERM
-    echo "storyBoard is open in its own window. Close the window (or press Ctrl-C here) to stop."
+    echo "Storyboard is open in its own window. Close the window (or press Ctrl-C here) to stop."
     while kill -0 "$win" 2>/dev/null; do sleep 1; done   # the app quits when its window closes
     stop
     exit 0
@@ -102,7 +102,7 @@ profile="$HOME/.storyboard-app"
   --start-maximized >/dev/null 2>&1 &
 win=$!
 trap 'kill "$win" 2>/dev/null; stop; exit 130' INT TERM
-echo "storyBoard is open in its own window. Close the window (or press Ctrl-C here) to stop."
+echo "Storyboard is open in its own window. Close the window (or press Ctrl-C here) to stop."
 
 # On a Mac the browser keeps running after its last window closes, so watch the page instead:
 # every open page holds a connection to the server (/api/app/live). Once a page has been seen,
@@ -119,6 +119,6 @@ while kill -0 "$win" 2>/dev/null; do
     [ "$gone" -ge 3 ] && break
   fi
 done
-kill "$win" 2>/dev/null  # quits that browser (only the storyBoard profile's)
+kill "$win" 2>/dev/null  # quits that browser (only the Storyboard profile's)
 stop
 exit 0

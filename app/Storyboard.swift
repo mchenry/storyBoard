@@ -1,4 +1,4 @@
-// storyBoard's own window: a small Mac app that shows the storyBoard page (WebKit, the engine
+// Storyboard's own window: a small Mac app that shows the Storyboard page (WebKit, the engine
 // Safari uses), with its own Dock icon. It starts maximized and quits when its window closes.
 // Build with app/build.sh (run.sh does it when needed).
 //
@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let frame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         window = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "storyBoard"
+        window.title = "Storyboard"
         window.contentView = web
         window.delegate = self
         window.setFrame(frame, display: true)                   // maximized: fills the screen, keeps the menu bar and Dock
@@ -88,13 +88,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     func startServer(_ root: URL) {
-        page("Starting storyBoard…", "<p style='color:#8b93a5'>The first start can take a minute or two (it sets up Python).</p>",
+        page("Starting Storyboard…", "<p style='color:#8b93a5'>The first start can take a minute or two (it sets up Python).</p>",
              spinner: true)
         answering { up in
             if up { self.web.load(URLRequest(url: self.url)); return }   // already running: just use it
             let runSh = root.appendingPathComponent("run.sh")
             guard FileManager.default.isExecutableFile(atPath: runSh.path) else {
-                self.page("Can't find storyBoard's folder", "<p>Looked for run.sh in \(self.esc(root.path)).</p>" +
+                self.page("Can't find Storyboard's folder", "<p>Looked for run.sh in \(self.esc(root.path)).</p>" +
                           "<p>Rebuild the app from the project folder with <code>app/build.sh</code>.</p>")
                 return
             }
@@ -148,14 +148,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             item.keyEquivalentModifierMask = mods
             return item
         }
-        sub("storyBoard", [
-            mi("About storyBoard", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+        sub("Storyboard", [
+            mi("About Storyboard", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
             .separator(),
-            mi("Hide storyBoard", #selector(NSApplication.hide(_:)), "h"),
+            mi("Hide Storyboard", #selector(NSApplication.hide(_:)), "h"),
             mi("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             mi("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""),
             .separator(),
-            mi("Quit storyBoard", #selector(NSApplication.terminate(_:)), "q"),
+            mi("Quit Storyboard", #selector(NSApplication.terminate(_:)), "q"),
         ])
         sub("Edit", [
             mi("Undo", Selector(("undo:")), "z"),
@@ -269,10 +269,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     // The server isn't answering (e.g. it stopped): say so instead of a blank window.
+    // Not a failure: a link that became a download (WebKit 102, "Frame load interrupted") or a
+    // load that was cancelled because another one replaced it (-999). The page stays as it is.
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let e = error as NSError
+        if (e.domain == "WebKitErrorDomain" && e.code == 102) ||
+            (e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled) { return }
         webView.loadHTMLString("""
             <body style="font:15px -apple-system;background:#16181d;color:#ddd;padding:40px">
-            <h3>storyBoard isn't answering at \(url.absoluteString)</h3>
+            <h3>Storyboard isn't answering at \(url.absoluteString)</h3>
             <p>\(error.localizedDescription)</p><p>Start it with <code>./run.sh --app</code>, then View &gt; Reload.</p></body>
             """, baseURL: nil)
     }

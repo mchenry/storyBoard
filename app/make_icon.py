@@ -1,4 +1,4 @@
-"""Draws storyBoard's app icon (1024x1024 PNG): a 2x2 storyboard of frames on the UI's dark
+"""Draws Storyboard's app icon (1024x1024 PNG): a 2x2 storyboard of frames on the UI's dark
 panel colour, one frame in the accent colour with a play mark. Usage: make_icon.py out.png"""
 
 import sys

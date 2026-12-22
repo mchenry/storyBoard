@@ -1,4 +1,4 @@
-// storyBoard UI: a grid of scene tiles; click one to edit it in the side panel.
+// Storyboard UI: a grid of scene tiles; click one to edit it in the side panel.
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -337,6 +337,7 @@ function showCosts() {
     ["PixVerse", "video clips and lip sync", sum("pixCredits"), sum("useVid") + sum("useLip"), by.pixverse || 0],
     ["ElevenLabs", "redubs", sum("elCredits"), sum("useEl"), by.elevenlabs || 0],
   ];
+  if (by.lumen) services.push(["Lumen", "scripts and scenes", null, 0, by.lumen]);
   for (const [name, what, credits, u, v] of services) {
     const tr = el("tr");
     tr.append(el("td", null, name), el("td", null, what), el("td", "num", credits ? num(credits) : "–"),
@@ -384,7 +385,7 @@ async function deleteProject() {
   const what = `${project.scenes.length} scene${project.scenes.length === 1 ? "" : "s"}, ` +
                `${takes} image${takes === 1 ? "" : "s"}, ${clips} video clip${clips === 1 ? "" : "s"}`;
   if (!confirm(`Delete the project "${project.title}" (${what})?\n\n` +
-               "It disappears from storyBoard. Its folder is moved to projects/.trash/, " +
+               "It disappears from Storyboard. Its folder is moved to projects/.trash/, " +
                "so it can be restored by moving it back.")) return;
   try {
     const r = await api("DELETE", P());
@@ -442,6 +443,7 @@ function render() {
   board.append(add);
   renderExportButton();
   renderMusicButton();
+  renderSeedsButton();
   if (openId) { renderEditor(); showEditor(); }
 }
 
@@ -1118,24 +1120,34 @@ async function generate() {
   const prompt = $("#edPrompt").value.trim() || $("#edDesc").value.trim();
   if (!prompt) { toast("Write a prompt (or a description) first", true); return; }
   $("#edPrompt").value = s.seed_prompt = prompt;
-  const id = s.id;
+  try { await makeSeed(s.id, prompt); } catch { /* makeSeed showed the error */ }
+}
+
+// Makes one scene's seed image. quiet: no toasts (Make all seeds reports once at the end).
+// Returns the cost in USD, or throws.
+async function makeSeed(id, prompt, quiet = false) {
   busy.set(id, Date.now());
   render();
   const fd = new FormData(); fd.append("prompt", prompt);
   try {
     const r = await api("POST", `${P()}/scenes/${id}/seed`, fd);
     project.spent = r.spent;
+    project.spent_by = project.spent_by || {};
+    project.spent_by.gemini = (project.spent_by.gemini || 0) + (r.cost?.usd || 0);
     busy.delete(id);
     updateScene(r.scene);
     const n = project.scenes.findIndex((x) => x.id === id) + 1;
     const c = r.cost || {};
     const price = c.usd != null ? `~${usd(c.usd)}` : "no price on file";
-    toast(`Scene ${n}: seed image ready in ${r.seconds} s · ${price} ` +
+    if (!quiet) toast(`Scene ${n}: seed image ready in ${r.seconds} s · ${price} ` +
           `(${num(c.input_tokens)} in, ${num(c.image_tokens)} image tokens out) · video total ~${usd(r.spent)}`, false, 7000);
+    return c.usd || 0;
   } catch (e) {
-    busy.delete(id); render(); toast(e.message, true, 10000);
+    busy.delete(id); render();
+    if (!quiet) toast(e.message, true, 10000);
     // A failed request can still be billed; pick up the server's updated total.
     try { project.spent = (await api("GET", P())).spent; render(); } catch {}
+    throw e;
   }
 }
 
@@ -1235,6 +1247,147 @@ function imageDownload(s, ref, what = "") {
   return `${media(ref)}?download=${encodeURIComponent(name)}`;
 }
 
+// ------------------------------------------------------------------ writing with Lumen
+let draft = null;  // the draft on screen: {title, logline, style, characters, script, scenes}, each scene with .on
+function openWrite() {
+  const sel = $("#wrScenes");
+  if (!sel.options.length) {
+    sel.append(Object.assign(el("option", null, "Lumen chooses"), { value: 0 }));
+    for (let n = 2; n <= 12; n++) sel.append(Object.assign(el("option", null, String(n)), { value: n }));
+  }
+  const sc = project.script;
+  $("#wrTopic").value = sc?.topic || "";
+  $("#wrNotes").value = sc?.notes || "";
+  sel.value = sc?.scenes || 0;
+  $("#wrSeconds").value = [5, 8, 10].includes(sc?.seconds) ? sc.seconds : 5;
+  $("#wrModel").textContent = `· a script and scenes from a topic (${project.lumen_model}, about a cent a draft)`;
+  $("#wrStatus").textContent = project.has_lumen_key ? "" : "No Lumen key: add storyBoard/lumen_key.txt";
+  $("#wrGo").disabled = !project.has_lumen_key;
+  showDraft(sc?.draft);
+  $("#writeModal").hidden = false;
+  if (!sc) $("#wrTopic").focus();
+}
+function closeWrite() { if (!$("#wrGo").dataset.busy) $("#writeModal").hidden = true; }
+function showDraft(d) {
+  draft = d ? { ...d, scenes: d.scenes.map((x) => ({ ...x, on: true })) } : null;
+  $("#wrResult").hidden = !draft;
+  if (!draft) return;
+  $("#wrTitle").textContent = draft.title || "Draft";
+  $("#wrLogline").textContent = draft.logline || "";
+  $("#wrStyleLine").hidden = !draft.style;
+  $("#wrStyle").textContent = draft.style;
+  $("#wrUseStyle").checked = !!draft.style && !(project.style || "").trim();
+  $("#wrScript").textContent = draft.script || "(no script text)";
+  $("#wrRevise").value = "";
+  const list = $("#wrScenesList"); list.innerHTML = "";
+  draft.scenes.forEach((x, i) => {
+    const row = el("div", "wr-scene");
+    const numCell = el("label", "num");
+    const on = Object.assign(el("input"), { type: "checkbox", checked: true, title: "Add this scene" });
+    on.onchange = () => { x.on = on.checked; row.classList.toggle("off", !x.on); renderApply(); };
+    numCell.append(on, document.createTextNode(`Scene ${i + 1}`));
+    const f = el("div", "fields");
+    const field = (key, tag, label, rows) => {
+      const inp = el(tag, key === "title" ? "t" : null);
+      if (rows) inp.rows = rows;
+      inp.value = x[key];
+      inp.oninput = () => (x[key] = inp.value);
+      if (!label) return inp;
+      const l = el("label", null, label); l.append(inp); return l;
+    };
+    const more = el("details");
+    more.append(el("summary", null, "Seed and video prompts"),
+      field("seed_prompt", "textarea", "Seed prompt (the first frame)", 4),
+      field("video_prompt", "textarea", "Video prompt (what happens in the clip)", 3));
+    f.append(field("title", "input"), field("description", "textarea", null, 2), more);
+    row.append(numCell, f);
+    list.append(row);
+  });
+  renderApply();
+}
+function renderApply() {
+  const n = draft ? draft.scenes.filter((x) => x.on).length : 0;
+  $("#wrApply").textContent = `Add ${n} scene${n === 1 ? "" : "s"} to the board`;
+  $("#wrApply").disabled = !n;
+}
+async function writeScript(revise = "") {
+  const topic = $("#wrTopic").value.trim();
+  if (!topic) { toast("Give a topic first", true); $("#wrTopic").focus(); return; }
+  const go = $("#wrGo"), rev = $("#wrReviseGo");
+  go.dataset.busy = 1; go.disabled = rev.disabled = $("#wrApply").disabled = true;
+  const t0 = Date.now();
+  const tick = () => ($("#wrStatus").textContent = `Lumen is ${revise ? "revising" : "writing"}… ${Math.round((Date.now() - t0) / 1000)} s`);
+  tick(); const timer = setInterval(tick, 1000);
+  try {
+    const r = await api("POST", `${P()}/write`, {
+      topic, notes: $("#wrNotes").value, scenes: +$("#wrScenes").value, seconds: +$("#wrSeconds").value, revise });
+    project.script = r.script; project.spent = r.spent;
+    project.spent_by = project.spent_by || {};
+    project.spent_by.lumen = (project.spent_by.lumen || 0) + (r.script.usage.usd || 0);
+    showDraft(r.script.draft);
+    const u = r.script.usage;
+    $("#wrStatus").textContent = `${r.script.draft.scenes.length} scenes in ${r.script.seconds_taken} s · ` +
+      `${num(u.input_tokens)} in, ${num(u.output_tokens)} out · ~${usd(u.usd)}`;
+    render();
+  } catch (e) {
+    $("#wrStatus").textContent = ""; toast(e.message, true, 10000);
+    try { project.spent = (await api("GET", P())).spent; render(); } catch {}
+  } finally {
+    clearInterval(timer); delete go.dataset.busy;
+    go.disabled = rev.disabled = false; renderApply();
+  }
+}
+async function applyDraft() {
+  const scenes = draft.scenes.filter((x) => x.on).map(({ title, description, seed_prompt, video_prompt }) =>
+    ({ title, description, seed_prompt, video_prompt }));
+  const body = { scenes };
+  if (draft.style && $("#wrUseStyle").checked) body.style = draft.style;
+  try {
+    const r = await api("POST", `${P()}/write/apply`, body);
+    project = r.project;
+    $("#projStyle").value = project.style || "";
+    $("#writeModal").hidden = true;
+    render();
+    toast(`Added ${r.added.length} scene${r.added.length === 1 ? "" : "s"} with their seed and video prompts. ` +
+          "Click “Make seeds” to draw their first frames, or open a scene to edit it first.", false, 9000);
+  } catch (e) { toast(e.message, true); }
+}
+
+// ------------------------------------------------------------------ make all seeds
+const seedsWanted = () => project.scenes.filter((s) => !s.seed && !busy.has(s.id) && (s.seed_prompt || "").trim());
+function renderSeedsButton() {
+  const b = $("#seedsAll"), n = seedsWanted().length;
+  if (b.dataset.busy) return;
+  b.hidden = !n || !project.has_key;
+  b.textContent = `Make ${n} seed${n === 1 ? "" : "s"}`;
+  b.title = `Draw the first frame of each scene that has a seed prompt but no seed image (Gemini, about ${usd(project.seed_usd)} each)`;
+}
+async function makeAllSeeds() {
+  const todo = seedsWanted();
+  if (!todo.length) return;
+  const each = project.seed_usd;
+  if (!confirm(`Make seed images for ${todo.length} scene${todo.length === 1 ? "" : "s"} with Gemini?\n\n` +
+               `About ${usd(each)} each, so about ${usd(each * todo.length)} in all.`)) return;
+  const b = $("#seedsAll");
+  b.dataset.busy = 1; b.disabled = true;
+  let done = 0, cost = 0; const failed = [];
+  const show = () => { b.innerHTML = ""; b.append(el("span", "spinner"), document.createTextNode(` Seeds ${done}/${todo.length}`)); };
+  show();
+  const queue = [...todo];
+  const worker = async () => {
+    for (let s; (s = queue.shift());) {
+      try { const c = await makeSeed(s.id, s.seed_prompt.trim(), true); cost += c; }
+      catch (e) { failed.push(`scene ${project.scenes.findIndex((x) => x.id === s.id) + 1}: ${e.message}`); }
+      done++; show();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);  // three at a time
+  delete b.dataset.busy; b.disabled = false; renderSeedsButton();
+  const ok = todo.length - failed.length;
+  toast(`${ok} seed image${ok === 1 ? "" : "s"} made · ~${usd(cost)} · video total ~${usd(project.spent)}` +
+        (failed.length ? `. Failed: ${failed.join("; ")}` : ""), failed.length > 0, failed.length ? 15000 : 7000);
+}
+
 // ------------------------------------------------------------------ wiring
 $("#projectPick").onchange = (e) => openProject(e.target.value);
 $("#newProject").onclick = newProject;
@@ -1245,6 +1398,18 @@ $("#costsClose").onclick = closeCosts;
 $("#costsModal").onclick = (e) => { if (e.target.id === "costsModal") closeCosts(); };
 $("#castBtn").onclick = openCast;
 $("#musicBtn").onclick = openMusic;
+$("#writeBtn").onclick = openWrite;
+$("#writeClose").onclick = closeWrite;
+$("#writeModal").onclick = (e) => { if (e.target.id === "writeModal") closeWrite(); };
+$("#wrGo").onclick = () => writeScript();
+$("#wrReviseGo").onclick = () => {
+  const r = $("#wrRevise").value.trim();
+  if (!r) { toast("Say what to change first", true); $("#wrRevise").focus(); return; }
+  writeScript(r);
+};
+$("#wrRevise").onkeydown = (e) => { if (e.key === "Enter") $("#wrReviseGo").click(); };
+$("#wrApply").onclick = applyDraft;
+$("#seedsAll").onclick = makeAllSeeds;
 $("#musicClose").onclick = closeMusic;
 $("#musicModal").onclick = (e) => { if (e.target.id === "musicModal") closeMusic(); };
 $("#musicPick").onclick = () => $("#musicFile").click();
@@ -1348,6 +1513,7 @@ document.addEventListener("keydown", (e) => {
   else if (!$("#exportsModal").hidden) closeExports();
   else if (!$("#castModal").hidden) $("#castModal").hidden = true;
   else if (!$("#musicModal").hidden) closeMusic();
+  else if (!$("#writeModal").hidden) closeWrite();
   else if (!$("#costsModal").hidden) closeCosts();
   else if (openId) closeEditor();
 });

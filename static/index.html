@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>storyBoard</title>
-<link rel="stylesheet" href="/static/style.css?v=24">
+<title>Storyboard</title>
+<link rel="stylesheet" href="/static/style.css?v=25">
 </head>
 <body>
 <header>
-  <div class="brand">story<b>Board</b></div>
+  <div class="brand">Story<b>board</b></div>
   <select id="projectPick" title="Project"></select>
   <button id="newProject" class="ghost">+ New video</button>
   <div class="spacer"></div>
@@ -42,6 +42,8 @@
     </select>
     <label class="check-line" title="PixVerse redraws the image a little, so a clip doesn't start exactly on its seed. This corrects each clip's colour and blends in the real seed over its first 0.3 s, so it does (free, on this computer; the original clips are kept)"><input id="matchFirst" type="checkbox" checked> Match first frames</label>
   </span>
+  <button id="writeBtn" class="ghost" title="Lumen writes a script on a topic and breaks it into scenes, with each scene's seed and video prompts">✨ Write</button>
+  <button id="seedsAll" class="ghost" hidden></button>
   <button id="musicBtn" class="ghost" title="A music track under the stitched video">♪ Music</button>
   <button id="stitch" class="primary" title="Join every scene's chosen clip, in board order, into one video">Stitch video</button>
   <button id="showExports" class="ghost" hidden></button>
@@ -255,9 +257,49 @@
   </div>
 </div>
 
+<div id="writeModal" hidden>
+  <div class="modal write-modal">
+    <div class="ed-head">
+      <b>✨ Write with Lumen</b> <span class="muted" id="wrModel"></span>
+      <div class="spacer"></div>
+      <button id="writeClose" class="ghost icon" title="Close (Esc)">✕</button>
+    </div>
+    <div class="modal-body">
+      <label>Topic
+        <textarea id="wrTopic" rows="3" placeholder="e.g. A one-minute explainer on how a supercomputer cools itself, told by a curious janitor"></textarea>
+      </label>
+      <label>Notes
+        <input id="wrNotes" placeholder="Optional: audience, tone, must-haves, e.g. for high-school students, upbeat, end on the campus skyline">
+      </label>
+      <div class="gen-row">
+        <label class="inline">Scenes <select id="wrScenes"></select></label>
+        <label class="inline">Each clip <select id="wrSeconds"><option value="5">5 s</option><option value="8">8 s</option><option value="10">10 s</option></select></label>
+        <div class="spacer"></div>
+        <span id="wrStatus" class="muted"></span>
+        <button id="wrGo" class="primary">Write</button>
+      </div>
+      <div id="wrResult" class="wr-result" hidden>
+        <div class="wr-head"><b id="wrTitle"></b> <span id="wrLogline" class="muted"></span></div>
+        <label class="check-line" id="wrStyleLine"><input id="wrUseStyle" type="checkbox"> Use as the style for every scene: <span id="wrStyle"></span></label>
+        <details class="wr-script"><summary>Script</summary><pre id="wrScript"></pre></details>
+        <div id="wrScenesList" class="wr-scenes"></div>
+        <div class="gen-row">
+          <input id="wrRevise" placeholder="Changes for Lumen, e.g. make scene 3 funnier, fewer characters, end with a question">
+          <button id="wrReviseGo" class="ghost">Revise</button>
+        </div>
+        <div class="gen-row">
+          <span class="muted">Added after the scenes already on the board. Seed images aren't made until you ask.</span>
+          <div class="spacer"></div>
+          <button id="wrApply" class="primary"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="lightbox" hidden><img alt=""><div class="lb-caption"></div><a class="lb-download" hidden>⬇ Download full size</a></div>
 <div id="toast" hidden></div>
 
-<script src="/static/app.js?v=24"></script>
+<script src="/static/app.js?v=25"></script>
 </body>
 </html>
